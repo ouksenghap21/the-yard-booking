@@ -6607,7 +6607,7 @@ const _PERSIST_ENDPOINTS = new Set([
  * _hydrateCacheFromLocalStorage DELETES anything under the shared
  * "yard-cache-" root that is not in the CURRENT namespace, so
  * version-mismatched data is removed, not merely ignored. */
-const CLIENT_CACHE_VERSION = "yard-v191-nightly";
+const CLIENT_CACHE_VERSION = "yard-v192-auditfix";
 const _LS_CACHE_ROOT = "yard-cache-";
 const _LS_CACHE_PREFIX = _LS_CACHE_ROOT + CLIENT_CACHE_VERSION + ":";
 const _LS_MAX_AGE_MS = 24 * 60 * 60 * 1000;  // 24h — anything older is too stale to even show
@@ -29282,11 +29282,24 @@ function ConsignmentReportModal({ onClose }) {
   const info = getStaffInfo();
   const isOwner = !(info && info.role === "staff");
   const now = (((typeof nowCambodia === "function" && nowCambodia()) || {}).wall || new Date());   // v188c A12
-  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+  /* v192 MONEY-1 — THE PERIOD ENDS YESTERDAY BY DEFAULT. A payout closes its
+     whole period by calendar day, so one recorded "through today" at 10:00
+     left a 15:00 sale inside an already-paid period, never offered again.
+     The server now refuses a payout whose period reaches today; this screen
+     opens on month-start → yesterday (on the 1st: all of last month) so the
+     first tap is never that refusal. A period that includes today can still
+     be READ — it just cannot be marked paid. */
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  const monthStart = new Date(yesterday.getFullYear(), yesterday.getMonth(), 1);
   const iso = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  const PAY_THROUGH_YESTERDAY_MSG = "Payouts are recorded through yesterday.\n\n"
+    + "This period includes today, and today is still trading: anything sold later today would sit inside a "
+    + "period already marked paid and would never be offered for payment again.\n\n"
+    + "Set the To date to yesterday (" + iso(yesterday) + ") or earlier and run the report again. "
+    + "Today's sales will be in the next payout. Nothing has been recorded.";
 
   const [fromStr, setFromStr] = useState(iso(monthStart));
-  const [toStr, setToStr] = useState(todayISO());
+  const [toStr, setToStr] = useState(iso(yesterday));
   const [report, setReport] = useState(null);
   const [loading, setLoading] = useState(false);
   const [loadErr, setLoadErr] = useState(null);
@@ -29339,7 +29352,8 @@ function ConsignmentReportModal({ onClose }) {
   useEffect(() => { load(); loadPayouts(); }, []);
 
   function applyPreset(kind) {
-    let f, t = todayISO();
+    // v192 MONEY-1 — presets end yesterday, the last day a payout can cover.
+    let f, t = iso(yesterday);
     if (kind === "thisMonth") f = iso(new Date(now.getFullYear(), now.getMonth(), 1));
     else if (kind === "lastMonth") {
       const s = new Date(now.getFullYear(), now.getMonth() - 1, 1);
@@ -29347,6 +29361,7 @@ function ConsignmentReportModal({ onClose }) {
       t = iso(new Date(now.getFullYear(), now.getMonth(), 0));
     } else if (kind === "3m") f = iso(new Date(now.getFullYear(), now.getMonth() - 2, 1));
     else f = "2000-01-01";
+    if (f > t) t = todayISO();   // v192 — on the 1st, "This month" is today alone: readable, not payable
     setFromStr(f); setToStr(t); load(f, t);
   }
 
@@ -29481,6 +29496,8 @@ function ConsignmentReportModal({ onClose }) {
      message whole and sends back only the tokens for the guards it displayed. */
   async function markPaid(g, opts) {
     if (marking) return;
+    // v192 MONEY-1 — never ask the server for a payout it is going to refuse.
+    if (report && report.period && report.period.toStr >= todayISO()) { alert(PAY_THROUGH_YESTERDAY_MSG); return; }
     const o = opts || {};
     const label = g.unassigned ? "Unassigned" : g.consignee;
     if (g.unassigned) {
@@ -29596,6 +29613,7 @@ function ConsignmentReportModal({ onClose }) {
      so the disagreement is visible a year from now instead of invisible. */
   async function markPaidOverride(g) {
     if (marking) return;
+    if (report && report.period && report.period.toStr >= todayISO()) { alert(PAY_THROUGH_YESTERDAY_MSG); return; }   // v192 MONEY-1
     const label = g.unassigned ? "Unassigned" : g.consignee;
     if (g.unassigned) {
       showToast("Fill in the Consignee cells first — a payout with no name cannot be checked against anything", "error");
@@ -29739,6 +29757,14 @@ function ConsignmentReportModal({ onClose }) {
           <LoadFailed what="the consignment payout" error={loadErr} onRetry={() => { setLoadErr(null); load(); }} />
         ) : report ? (
           <div>
+            {/* v192 MONEY-1 — said on the screen, before any button is tapped. */}
+            {report.period && report.period.toStr >= todayISO() && (
+              <div data-pay-through-yesterday="1" style={{ padding: "10px 12px", marginBottom: 12, border: "1px solid var(--clay)", borderRadius: 4, fontSize: 13, lineHeight: 1.45 }}>
+                <b style={{ color: "var(--clay)" }}>This period includes today, so it can be read but not marked paid.</b>{" "}
+                Payouts are recorded through yesterday: anything sold later today would otherwise sit inside a period already marked paid and never be offered again.
+                Set <b>To</b> to {iso(yesterday)} or earlier to record a payout. Today’s sales will be in the next one.
+              </div>
+            )}
             {/* v139 — FIVE figures, because the payout basis and what the till
                 took are different numbers and conflating them is the defect
                 this release exists to fix. */}
@@ -30125,9 +30151,11 @@ function ConsignmentReportModal({ onClose }) {
                         so the control is not offered at all. */}
                     {isOwner && !g.unassigned && (
                       <button className="btn ghost" style={{ marginLeft: 10 }}
-                        disabled={!!marking}
+                        disabled={!!marking || report.period.toStr >= todayISO()}
                         onClick={() => markPaid(g)}
-                        title="Record this period as paid so it cannot be paid a second time. The record is permanent — there is no edit and no delete.">
+                        title={report.period.toStr >= todayISO()
+                          ? "This period includes today. Payouts are recorded through yesterday — set the To date to yesterday or earlier."
+                          : "Record this period as paid so it cannot be paid a second time. The record is permanent — there is no edit and no delete."}>
                         {marking === g.consignee ? "Recording…" : "Mark paid"}
                       </button>
                     )}
@@ -30139,9 +30167,11 @@ function ConsignmentReportModal({ onClose }) {
                         both figures end up in the record. */}
                     {isOwner && !g.unassigned && (
                       <button className="btn ghost" style={{ marginLeft: 6 }}
-                        disabled={!!marking}
+                        disabled={!!marking || report.period.toStr >= todayISO()}
                         onClick={() => markPaidOverride(g)}
-                        title="Record a DIFFERENT amount — what you actually paid. Needs a written reason, and the figure the system computes is recorded beside it.">
+                        title={report.period.toStr >= todayISO()
+                          ? "This period includes today. Payouts are recorded through yesterday — set the To date to yesterday or earlier."
+                          : "Record a DIFFERENT amount — what you actually paid. Needs a written reason, and the figure the system computes is recorded beside it."}>
                         Paid a different amount…
                       </button>
                     )}
@@ -37057,6 +37087,7 @@ function TournamentRow({ t, onOpenDetail }) {
 /* ------------------------------------------------------------------ */
 
 function TournamentCreateModal({ existing, onClose, onCreated }) {
+  const endTouched = useRef(false);   // v192 (review 2) — has the End date been set by hand? (see the Start date field)
   // `existing` is a full tournament object from list endpoint (lightweight)
   // OR null/undefined for create. For edit we fetch full detail to get all fields.
   const [form, setForm] = useState(() => ({
@@ -37127,13 +37158,38 @@ function TournamentCreateModal({ existing, onClose, onCreated }) {
       notes: form.notes
     };
 
+    if (existing) params.tournamentId = existing.id;
+    const send = () => existing ? api("adminUpdateTournament", params) : api("adminCreateTournament", params);
     let r;
     try {
-      if (existing) {
-        params.tournamentId = existing.id;
-        r = await api("adminUpdateTournament", params);
-      } else {
-        r = await api("adminCreateTournament", params);
+      r = await send();
+      /* v192 — A TOURNAMENT ALREADY PLAYED CAN BE RECORDED, BUT ONLY ON PURPOSE.
+       * The server will not put a tournament's days in the past silently (a
+       * mistyped year would "succeed" holding no courts): it answers PAST_DATES
+       * and saves nothing. That answer becomes a question here, in the server's
+       * own words, and only a yes re-sends the same form with allowPast. */
+      if (r && !r.ok && r.code === "PAST_DATES") {
+        setSubmitting(false);
+        const whole = (r.wholePast !== undefined) ? !!r.wholePast : !(r.heldDays > 0);
+        const yes = await confirmAction({
+          title: !whole ? "Some of these days have already passed"
+            : (r.mode === "noHold" ? "These dates have already passed"   /* (review 3) it stays cancelled — nothing is being "recorded" */
+              : "Record a past tournament?"),
+          message: String(r.error || "").replace(/\s*Nothing was saved — confirm.*$/, ""),
+          consequence: r.mode === "noHold"
+            ? "This tournament is cancelled, so it holds no courts either way."
+            : (whole
+              ? ("It will be saved for your records and reports. No courts will be reserved."
+                 + (r.mode === "edit" ? " Any courts it holds now will be released." : ""))
+              : ("Courts will be reserved for " + (r.heldFrom
+                  ? (r.heldFrom === r.heldTo ? r.heldFrom : (r.heldFrom + " to " + r.heldTo))
+                  : "today onward") + " only.")),
+          confirmLabel: (whole && r.mode !== "noHold") ? "Record past tournament" : "Save it"
+        });
+        if (!yes) return;
+        setSubmitting(true);
+        params.allowPast = true;
+        r = await send();
       }
     } catch (e) {
       setSubmitting(false);
@@ -37142,7 +37198,14 @@ function TournamentCreateModal({ existing, onClose, onCreated }) {
     setSubmitting(false);
 
     if (r && r.ok) {
-      showToast(existing ? "Tournament updated" : "Tournament created", "success");
+      // v192 BK-01 — a revived tournament says what it now holds and what to re-check.
+      // v192 — and one with days already passed says what it does (not) hold.
+      // v192 (review 2) — a tournament cancelled the old way still owes its
+      // refunds: the server says so, and that sentence is shown, not dropped.
+      if (existing && r.legacyCancel && r.message) showToast(r.message, "error", 12000);
+      else showToast(existing
+        ? (((r.revived || r.pastDays > 0) && r.message) || "Tournament updated")
+        : ((r.pastDays > 0 && r.message) || "Tournament created"), "success");
       onCreated && onCreated(r);
     } else {
       let msg = (r && r.error) || "Failed";
@@ -37183,9 +37246,23 @@ function TournamentCreateModal({ existing, onClose, onCreated }) {
             </div>
             <div className="field">
               <div className="field-label">Status</div>
+              {/* v192 BK-02 — "Cancelled" is offered ONLY for a tournament that
+                  is already cancelled (so its own status still shows, and
+                  picking another status brings it back — the server then
+                  re-reserves its courts or refuses). A live tournament is
+                  cancelled with the Cancel tournament button, which frees the
+                  courts and reverses paid entry fees; the server refuses the
+                  dropdown route, so it is not shown. */}
               <select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
-                {TOURNAMENT_STATUSES.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
+                {TOURNAMENT_STATUSES
+                  .filter(s => s.value !== "cancelled" || (existing && String(existing.status || "").toLowerCase() === "cancelled"))
+                  .map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
               </select>
+              {existing && String(existing.status || "").toLowerCase() === "cancelled" && (
+                <div style={{ fontSize: 11, opacity: 0.7, marginTop: 4 }}>
+                  Picking another status brings this tournament back and re-reserves its courts. It is refused if any of them has been booked since.
+                </div>
+              )}
             </div>
           </div>
 
@@ -37204,11 +37281,16 @@ function TournamentCreateModal({ existing, onClose, onCreated }) {
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
             <div className="field">
               <div className="field-label">Start date</div>
-              <input type="date" value={form.startDate} onChange={(e) => setForm({ ...form, startDate: e.target.value })} />
+              {/* v192 (review 2) — on a NEW tournament the end date follows the start
+                  date until the end date itself is touched. It used to stay on
+                  today, so "start = the 8th" quietly made a five-day event that
+                  also took today's courts. An edit never moves the end date. */}
+              <input type="date" value={form.startDate} onChange={(e) => setForm({ ...form, startDate: e.target.value,
+                endDate: (!existing && !endTouched.current) ? e.target.value : form.endDate })} />
             </div>
             <div className="field">
               <div className="field-label">End date</div>
-              <input type="date" value={form.endDate} onChange={(e) => setForm({ ...form, endDate: e.target.value })} />
+              <input type="date" value={form.endDate} onChange={(e) => { endTouched.current = true; setForm({ ...form, endDate: e.target.value }); }} />
             </div>
           </div>
 
@@ -38205,7 +38287,8 @@ function TournamentRosterTab({ t, onChanged, patchT, blocked }) {
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
           {t.players.map(p => (
-            <PlayerRow key={p.playerId} player={p} onChanged={onChanged} entryFee={t.entryFee} patchT={patchT} blocked={blocked} />
+            <PlayerRow key={p.playerId} player={p} onChanged={onChanged} entryFee={t.entryFee} patchT={patchT} blocked={blocked}
+              eventOver={!!((t.endDate || t.startDate) && String(t.endDate || t.startDate).substring(0, 10) < todayISO())} />
           ))}
         </div>
       )}
@@ -38232,24 +38315,55 @@ function TournamentRosterTab({ t, onChanged, patchT, blocked }) {
   );
 }
 
-function PlayerRow({ player, onChanged, entryFee, patchT, blocked }) {
+function PlayerRow({ player, onChanged, entryFee, patchT, blocked, eventOver }) {
   const [busy, setBusy] = useState(false);
-  async function togglePaid() {
+  /* v192 PANEL-2 — THE TENDER IS ASKED, NOT ASSUMED. This button sent the
+     literal "Cash" for every entry fee, so money that arrived by ABA was
+     filed as cash in the roster AND the Payments ledger, and the cash/ABA
+     split on the payment breakdown was wrong by every fee marked here. The
+     unpaid → paid tap now opens the same picker the dashboard queue and the
+     open-play roster use; closing the picker sends nothing and flips nothing.
+     Unpay is unchanged (the server reverses with the stored method). `busy`
+     is finally set, so a second quick tap can no longer send an Unpay behind
+     the first request. */
+  const [payAsk, setPayAsk] = useState(null);
+  /* v192 (review 2) — THE PICKER ACTS ON THE ROW AS IT IS WHEN A TENDER IS
+     CHOSEN, not as it was when the picker opened. While it was open another
+     device could mark the same player paid (a second tender then overwrote the
+     first on the roster), the roster could become "refresh first", or the fee
+     could change. The pick goes through a ref that every render refreshes. */
+  const markPaidPicked = useRef(null);
+  markPaidPicked.current = (mth) => {
+    if (blocked) return showToast("Refresh first — nothing was recorded.", "error");
+    if (player.paid) return showToast("This player is already marked paid — nothing was recorded.", "error");
+    togglePaid(mth);
+  };
+  async function togglePaid(mth) {
+    if (busy) return;
     const next = !player.paid;
+    if (next && !mth) return;   // paid needs a tender — the picker supplies it
+    setBusy(true);
+    try {
     // Optimistic: flip the row now; t.paidPlayers + totals reconcile via onChanged().
     patchT(prev => ({ ...prev, players: prev.players.map(p => p.playerId === player.playerId ? { ...p, paid: next, amountPaid: next ? (entryFee || 0) : 0 } : p) }));
     const r = await api("adminUpdateTournamentPlayer", {
       playerId: player.playerId,
       paid: next,
       amountPaid: next ? (entryFee || 0) : 0,
-      paymentMethod: next ? "Cash" : ""
+      paymentMethod: next ? mth : "",
+      cashier: actingCashier()
     });
     /* v162 F9 — adminUpdateTournamentPlayer has returned lateCollection and a
        message since v161 and this call site dropped both on the floor: an
        entry fee collected against a CLOSED month looked exactly like one
        collected against an open one. */
-    if (r.ok) { reportLateCollection(r); onChanged(); }
+    /* v192 (review 3) — and since review 3 it answers alreadyPaid when the
+       entry was paid before this tap arrived (another iPad): nothing was
+       collected, and the row says so instead of looking like a collection. */
+    if (r.ok && r.alreadyPaid) { showToast(r.message || "Already paid — nothing was collected just now", "error"); onChanged(); }
+    else if (r.ok) { reportLateCollection(r); onChanged(); }
     else { showToast(r.error || "Failed", "error"); onChanged(); }
+    } finally { setBusy(false); }
   }
   async function remove() {
     // v114 COPY-vs-SERVER: "They'll be unregistered from this tournament."
@@ -38267,7 +38381,9 @@ function PlayerRow({ player, onChanged, entryFee, patchT, blocked }) {
       consequence: (_wasPaid
         ? "They already paid " + fmtMoney(_amt) + " — a matching refund is written to the takings ledger. Hand the cash back at the counter, and do NOT also refund through POS. "
         : "They have not paid, so no money moves. ") +
-        "They will also be TEXTED that their registration was cancelled.",
+        (eventOver
+          ? "This tournament is over, so they will NOT be texted."   /* v192 (review 3) — the server skips the text for a finished event */
+          : "They will also be TEXTED that their registration was cancelled."),
       destructive: true,
       confirmLabel: "Remove"
     })) return;
@@ -38303,10 +38419,11 @@ function PlayerRow({ player, onChanged, entryFee, patchT, blocked }) {
       <div style={{ fontFamily: "var(--mono)", fontSize: 11, opacity: 0.7 }}>
         {player.paid ? "Paid " + fmtMoney(player.amountPaid) : "Unpaid"}
       </div>
-      <button className="btn-sm" onClick={togglePaid} disabled={busy || !!blocked} title={blocked ? "Refresh first — this tournament's figures are not known to be current" : ""}>
+      <button className="btn-sm" onClick={() => { if (player.paid) togglePaid(""); else setPayAsk(() => (mth) => markPaidPicked.current(mth)); }} disabled={busy || !!blocked} title={blocked ? "Refresh first — this tournament's figures are not known to be current" : ""}>
         {player.paid ? "Unpay" : "Mark paid"}
       </button>
       <button className="btn-sm ghost" onClick={remove} disabled={busy || !!blocked} title={blocked ? "Refresh first — this tournament's figures are not known to be current" : ""}>×</button>
+      {payAsk && <PayMethodModal onPick={(mth) => { const fn = payAsk; setPayAsk(null); fn(mth); }} onClose={() => setPayAsk(null)} />}
     </div>
   );
 }
@@ -38647,10 +38764,15 @@ function TournamentActionsTab({ t, onChanged, onCancel, onEdit, busy, blocked })
           }
         }}
       />
-      {t.status !== "cancelled" && (
+      {/* v192 (review) — ALSO shown for a tournament that says "cancelled" but was never put
+          through this button (no cancelledAt): before v192 the edit form could set the status
+          alone, which freed no courts and reversed no entry fees. This finishes it. */}
+      {(t.status !== "cancelled" || !t.cancelledAt) && (
         <ActionRow
-          title="Cancel tournament"
-          description="Frees all reserved court slots. Player roster and financial records are preserved for audit/refund."
+          title={t.status === "cancelled" ? "Finish cancelling this tournament" : "Cancel tournament"}
+          description={t.status === "cancelled"
+            ? "This tournament was marked cancelled from the edit form, which did not free its courts or reverse paid entry fees. Press to finish the cancellation properly."
+            : "Frees all reserved court slots. Player roster and financial records are preserved for audit/refund."}
           button="Cancel tournament"
           danger
           onClick={onCancel}
@@ -39164,16 +39286,27 @@ function SponsorshipModal({ banner, onClose, onSaved, onChanged }) {
     setSaving(false);
     if (r.ok) {
       if (r.warning) showToast(r.warning, "error");
+      else if (!isNew && r.message) showToast(r.message, ((r.endDatePassed || r.gapCounted) ? "error" : "success"), 12000);   // v192 (review 2/3): "today was set as its last day" — a date the owner did not type, so it stays up 12 s
       else showToast(isNew ? "Banner added" : "Saved", "success");
       onSaved && onSaved();
     } else {
-      showToast(r.error || "Failed", "error");
+      showToast(r.error || "Failed", "error", r.code ? 12000 : undefined);   // (review 3) a refusal that explains a rule is long — 3 s was not enough to read it
     }
   }
 
   async function cancelBanner() {
     if (saving) return;  // double-tap guard
-    if (!confirm("Cancel this banner? It will be marked cancelled but kept for records.")) return;
+    /* v192 MONEY-2 — the dialog says what cancelling does to the money. */
+    /* (review 5) by KIND, as the backend counts it: a Sale_Type that is neither a one-off nor a schedule (a hand-typed
+       "Monthly plan") earns month by month, so it gets the monthly words — not the instalments ones. */
+    const _kind192 = (String(banner.saleType || "") === "one_off" || String(banner.saleType || "") === "scheduled") ? String(banner.saleType) : "monthly";
+    if (!confirm(
+      _kind192 === "monthly"
+        ? "Cancel this banner?\n\nIt keeps the revenue it earned up to and including today, and earns nothing after today. It stays on the list, marked cancelled, for your records."
+        : _kind192 === "one_off"
+          ? "Cancel this banner?\n\nA cancelled one-off banner is removed from revenue completely, as if it was never sold. It stays on the list, marked cancelled, for your records."
+          : "Cancel this banner?\n\nInstalments already marked paid stay in revenue. It stays on the list, marked cancelled, for your records."
+    )) return;
     setSaving(true);
     const r = await api("adminCancelSponsorship", { bannerId: banner.bannerId });
     setSaving(false);
@@ -39409,6 +39542,14 @@ function SponsorshipModal({ banner, onClose, onSaved, onChanged }) {
               <option value="expired">Expired</option>
               <option value="cancelled">Cancelled</option>
             </select>
+            {/* v192 MONEY-2 */}
+            <div style={{ fontSize: 11, opacity: 0.7, marginTop: 4 }}>
+              Cancelled works like the Cancel button: a monthly banner keeps what it earned up to today and stops earning after today.
+              {banner && banner.cancelledOn ? " Cancelled on " + banner.cancelledOn + "." : ""}
+              {" "}A cancelled monthly banner can only be brought back on the day it was cancelled — after that, add a new banner instead.
+              Its sale type cannot be changed while it is cancelled.
+              {" "}Expired stops a monthly banner today: if its end date is blank or still to come, today becomes its last day.
+            </div>
           </div>
         )}
 
@@ -45708,7 +45849,7 @@ root.render(<AppErrorBoundary><App /></AppErrorBoundary>);
 /** v171 §6 — the backend build this bundle was written against. Compared with
  *  what `?action=version` reports. tests/v171_splittrue_test.js pins this
  *  against BACKEND_BUILD in the .gs, so they cannot drift. */
-const PANEL_BACKEND_BUILD = "2026-10-11-v191-nightly";
+const PANEL_BACKEND_BUILD = "2026-12-12-v192-auditfix";
 
 /** v171 §6 — one banner, one wording, whichever of the three noticed. It is
  *  appended to <body> rather than rendered by React on purpose: a bundle
@@ -45741,7 +45882,7 @@ function yardReloadFresh() {
   } catch (e) {}
   go();
 }
-/* v188c A16 — the release number in a build string ("2026-10-11-v191-nightly"
+/* v188c A16 — the release number in a build string ("2026-12-12-v192-auditfix"
  * → 187); NaN when there is none, which keeps the plain "differs" banner. */
 function _yardBuildRank(b) {
   const m = /-v(\d+)/i.exec(String(b || ""));

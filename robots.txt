@@ -1,0 +1,21 @@
+# The Pickleball Yard · thepickleballyard.club
+# Search engines and AI assistants are welcome to read the public pages.
+# The staff panel (admin.html) is private for every crawler.
+
+User-agent: *
+Disallow: /admin.html
+
+User-agent: Googlebot
+User-agent: Bingbot
+User-agent: Google-Extended
+User-agent: GPTBot
+User-agent: OAI-SearchBot
+User-agent: ChatGPT-User
+User-agent: ClaudeBot
+User-agent: Claude-SearchBot
+User-agent: PerplexityBot
+User-agent: Applebot-Extended
+Disallow: /admin.html
+Allow: /
+
+Sitemap: https://thepickleballyard.club/sitemap.xml

@@ -1,0 +1,41 @@
+# The Pickleball Yard
+
+> Pickleball club in Phnom Penh, Cambodia, with 8 covered pickleball courts (roofed, open-sided), open every day 06:00–22:00.
+> Also called "The Yard". Located in Sangkat Toul Sangke 1, Khan Russey Keo (Toul Kork area). Opened July 2026. Beginners welcome.
+
+## What we offer
+- Court hire: 8 covered pickleball courts, booked online at https://thepickleballyard.club/ or at the counter; pay at the counter when you arrive
+- Off-peak: $13 per court per hour (weekdays before 5pm)
+- Peak: $15 per court per hour (weekdays from 5pm and all weekend)
+- Paddle and ball rental: $1 per session; pro shop on site
+- Walk-in sessions, club socials and tournaments
+- Beginners welcome; a coach can join a first session on request
+- Private events, parties and team building (custom quote on request via Telegram)
+- Secure parking for cars and motorbikes
+
+## Membership
+- Standard: $150 per year, 30% off court rental
+- Founding: $200 per year, 50% off court rental; renewal price locked for life; limited seats
+- Fair use: member discounts apply to standard recreational court bookings only. They do not apply to private events, facility buyouts, tournaments, leagues, or bookings involving outside vendors (DJ, bar, catering). Exception: a member hosting a private event may apply the discount to the court-time portion only, within the daily limit.
+- Daily limit: the discount covers up to 4 courts per member per day; courts beyond 4 in a day are charged at the standard rate. The member's first 2 courts of the day get the full discount; from the 3rd court of the day the discount still applies plus a $5 per hour per court surcharge.
+- The member must be present and playing; memberships are personal and cannot be shared.
+
+## Location
+Street VI-13, Toul Sampov, Sangkat Toul Sangke 1, Khan Russey Keo, Phnom Penh 120706, Cambodia
+Map: https://www.google.com/maps/search/?api=1&query=11.586622,104.901708
+
+## Hours
+Every day, 06:00–22:00
+
+## Contact
+- [Phone 016 22 68 68](tel:+85516226868): +855 16 22 68 68
+- [Telegram @thepickleballyard](https://t.me/thepickleballyard): questions, membership sign-up, private event quotes
+- [Facebook](https://www.facebook.com/thepickleballyard)
+- [Instagram](https://www.instagram.com/thepickleballyard.kh/)
+- [Reclub](https://reclub.co/clubs/@the-pickleball-yard): club socials and tournaments
+
+## Key pages
+- [Book a court](https://thepickleballyard.club/): online booking (needs JavaScript)
+- [About, prices and FAQ](https://thepickleballyard.club/about/): plain-HTML facts page (courts, hours, prices, location, membership, FAQ)
+- [Membership Fair Use Policy](https://thepickleballyard.club/#fairuse): full policy, shown inside the booking app (needs JavaScript)
+- [Tournaments](https://thepickleballyard.club/tournament.html): upcoming club tournaments and registration
